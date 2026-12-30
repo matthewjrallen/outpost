@@ -33,7 +33,7 @@ struct Preferences: View {
             }.tabItem { Label("Transfers", systemImage: "arrow.right.circle") }
             Form {
                 Text("Outpost " + version)
-                Toggle("Automatically check for updates", isOn: Binding(get: { updates.automatic }, set: updates.setAutomatic))
+                Toggle("Automatically check for updates", isOn: Binding(get: { updates.automatic }, set: { updates.setAutomatic($0) }))
                 Toggle("Include pre-release updates", isOn: $updates.prerelease)
                 Button("Check for Updates…") { updates.check() }
                 if !updates.available { Text("Updates require a provisioned Sparkle public key.") }
