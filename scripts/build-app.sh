@@ -13,11 +13,7 @@ app="$temporary/Outpost.app"
 contents="$app/Contents"
 mkdir -p "$contents"/{MacOS,Resources,Frameworks}
 
-build_system=xcode
-if [[ $(swift build --help) == *swiftbuild* ]]; then
-    build_system=swiftbuild
-fi
-build=(swift build --disable-sandbox --build-system "$build_system" -c release
+build=(swift build --disable-sandbox --build-system native -c release
     -Xswiftc -runtime-compatibility-version -Xswiftc none)
 
 # Build slices separately so Apple Command Line Tools with Swift Build suffice.
