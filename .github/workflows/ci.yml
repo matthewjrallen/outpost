@@ -1,0 +1,17 @@
+name: Build and test
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: macos-15
+    steps:
+      - run: sudo xcode-select -s /Applications/Xcode_26.3.app
+      - uses: actions/checkout@v4
+      - run: scripts/test.sh
+      - run: scripts/build-app.sh
+      - run: scripts/package-dmg.sh
+      - run: cd dist && shasum -a 256 -c SHA256SUMS.txt

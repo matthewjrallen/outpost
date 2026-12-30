@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleExecutable</key><string>Outpost</string>
+    <key>CFBundleIdentifier</key><string>com.matthewjrallen.outpost</string>
+    <key>CFBundleIconFile</key><string>Outpost</string>
+    <key>CFBundleName</key><string>Outpost</string>
+    <key>CFBundleDisplayName</key><string>Outpost</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>0.0.1</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSDocumentsFolderUsageDescription</key><string>Outpost reads the ROM you select to copy it to your handheld.</string>
+    <key>NSDesktopFolderUsageDescription</key><string>Outpost reads the ROM you select to copy it to your handheld.</string>
+    <key>NSDownloadsFolderUsageDescription</key><string>Outpost reads the ROM you select to copy it to your handheld.</string>
+    <key>NSNetworkVolumesUsageDescription</key><string>Outpost reads the ROM you select to copy it to your handheld.</string>
+    <key>NSRemovableVolumesUsageDescription</key><string>Outpost reads the ROM you select to copy it to your handheld.</string>
+    <key>SUFeedURL</key><string>https://matthewjrallen.github.io/outpost/appcast.xml</string>
+    <key>SUPublicEDKey</key><string>VThH7Dq3tANPhFXm4jOvWzxv0hzAu+RE7IipgeNi0e4=</string>
+    <key>SUEnableAutomaticChecks</key><true/>
+    <key>SUVerifyUpdateBeforeExtraction</key><true/>
+    <key>SURequireSignedFeed</key><true/>
+    <key>SUSignedFeedFailureExpirationInterval</key><integer>0</integer>
+</dict>
+</plist>

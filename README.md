@@ -2,13 +2,15 @@
 
 **One library. Every handheld.**
 
-Outpost is a native macOS ROM library organiser and Android handheld manager. It is designed to make maintaining a central game library and distributing games across multiple handhelds simple, without manually copying files, removing microSD cards or remembering which games are installed on each device.
+Outpost is a native macOS app for copying one ROM from your Mac or external SSD to an Android handheld over USB. It checks the file size before and after finalisation and leaves the original untouched.
 
-Keep your ROM collection on your Mac or an external SSD, organise your games into collections, and transfer them to individual handhelds when they are connected. Outpost will remember your library and device inventories even when the hardware is disconnected.
+Later milestones will add a searchable library, collections and offline device inventories.
 
-> **Development status:** Planned / pre-release. This README describes the intended product and development roadmap, not features that are already implemented.
+> **Development status:** 0.0.1 development preview. The native app builds on macOS 14 or later for Apple Silicon and Intel. Install Android Platform Tools separately. Outpost checks for a matching filename and asks before replacing an existing file. The revised rename workflow awaits physical testing.
 
-## Overview
+[Build, install and test locally](docs/DEVELOPMENT.md) · [Release and signing guide](docs/RELEASING.md) · [Changelog](CHANGELOG.md)
+
+## Planned library workflow
 
 Outpost is built around three concepts:
 
@@ -68,32 +70,24 @@ The project is divided into five milestones, beginning with reliable file transf
 
 | Version | Milestone | Status |
 | --- | --- | --- |
-| 0.0.1 | Foundations and file transfers | Planned |
+| 0.0.1 | Verified single ROM copy | In review |
 | 0.1.0 | Persistent ROM library | Planned |
 | 0.2.0 | Handheld management | Planned |
 | 0.3.0 | Smart organisation | Planned |
 | 1.0.0 | Synchronisation and polish | Planned |
 
-### 0.0.1 — Foundations and file transfers
+### 0.0.1 — Verified single ROM copy
 
-Establish a reliable native macOS application that can transfer ROMs to an Android handheld.
+Choose or drop one ROM from the Mac or an external SSD. Select an authorised USB handheld, browse to an existing folder or enter its path, then review and confirm **Transfer ROM**. Outpost remembers the folder per device. See **Transfer Details** for sanitised diagnostics.
 
-- [ ] Create the Swift/SwiftUI application and Swift Package Manager project structure.
-- [ ] Implement a native window, sidebar, settings and light/dark appearance.
-- [ ] Implement ADB discovery, with a guided setup and clear messaging for missing or unauthorised devices.
-- [ ] Detect connected devices and retrieve available manufacturer, model and device identifiers.
-- [ ] Select a ROM source folder on the Mac or a mounted external SSD.
-- [ ] Browse accessible internal and removable storage on connected handhelds.
-- [ ] Copy selected files and folders to a user-confirmed destination.
-- [ ] Display transfer progress, speed, estimated remaining time and errors.
-- [ ] Support cancellation, safe interruption recovery and explicit retry.
-- [ ] Check available destination space and handle filename conflicts without silently overwriting files.
-- [ ] Exclude macOS metadata files such as `.DS_Store` and `._*` from transfers.
-- [ ] Verify completed transfers at least by file size; never report a partial file as complete.
-- [ ] Integrate Sparkle updates, signed update archives and a GitHub Pages appcast.
-- [ ] Add a repeatable build and release process producing an installable DMG.
+- [x] Provide a compact SwiftUI window, ADB setup, USB detection and device selection.
+- [x] Check access, conflicts and capacity, push to temporary storage and verify staged and final sizes.
+- [x] Support cancellation and refuse unsafe finalisation. Preserve the original. Require explicit **Replace** approval for each existing file.
+- [x] Prepare a universal DMG, Sparkle updates and a PR-first pre-release workflow.
+- [ ] Validate a complete copy, conflicts, cancellation and disconnect on disposable Nova and Thor storage.
+- [ ] Publish signed assets and verify the deployed feed after approval and merge.
 
-**Acceptance criteria:** A user can connect an authorised Nova or Thor, choose ROMs from the Mac or an SSD, transfer them to an accessible ROM folder and see a clear success or failure result. The original files remain unchanged. Cancelling a transfer or disconnecting hardware does not leave a partial file presented as a completed game.
+**Acceptance criteria** are a verified single copy on each target, an unchanged original, no unapproved replacements and no partial file exposed as complete. Device testing remains open.
 
 ### 0.1.0 — Persistent ROM library
 
@@ -183,7 +177,7 @@ Deliver a complete, reliable workflow for maintaining ROM collections across mul
 7. Start the transfer and verify the results.
 8. Disconnect the handheld and SSD; continue browsing the cached library and planning your next transfer.
 
-The complete workflow is the target for later milestones; the initial release focuses on steps 1, 3, 5 and 7 for manually selected files.
+The complete workflow is planned for later milestones.
 
 ## ES-DE and other frontends
 
@@ -220,7 +214,7 @@ The actual ROM root and supported system directories will be configurable per de
 
 Core functionality should work locally without an account, cloud service or Android companion application. Internet access is needed for downloading updates and any initial dependency setup, not for ordinary local library management.
 
-The minimum supported macOS version, exact ADB distribution strategy and validated storage capabilities will be established during initial implementation. Outpost should detect an available ADB installation or provide clear setup instructions; bundling ADB is subject to the applicable redistribution terms.
+Outpost requires macOS 14 or later. It detects an existing ADB installation or accepts a manually selected executable. Install Android Platform Tools separately. See the [development guide](docs/DEVELOPMENT.md) for storage requirements and testing.
 
 ### Data safety
 
@@ -239,7 +233,7 @@ Outpost must prioritise the integrity of the master library and device storage.
 
 ## Installation and updates
 
-Outpost is not yet available for download.
+Outpost is available for local testing from source. Run `scripts/test.sh`, `scripts/build-app.sh` and `scripts/package-dmg.sh` in order, then open `dist/Outpost-0.0.1.dmg`. The first public release awaits review.
 
 Once the first release is published, installation is intended to be straightforward:
 
@@ -303,7 +297,7 @@ Outpost is intended to complement these projects and technologies:
 - [ES-DE](https://es-de.org/) — Emulation frontend and ROM directory conventions.
 - [Sparkle](https://sparkle-project.org/) — Secure macOS application updates.
 
-Additional third-party acknowledgements and licence notices will be added as dependencies are introduced.
+The application includes the Sparkle 2.10.1 licence in its Resources folder.
 
 ---
 

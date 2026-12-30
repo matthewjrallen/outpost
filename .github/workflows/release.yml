@@ -1,0 +1,102 @@
+name: Publish Outpost
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Version tag, including v
+        required: true
+        type: string
+      channel:
+        description: Stable requires explicit approval from Matthew
+        type: choice
+        options: [prerelease, stable]
+        default: prerelease
+permissions:
+  contents: read
+concurrency:
+  group: outpost-release
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main' && github.repository == 'matthewjrallen/outpost'
+    runs-on: macos-15
+    environment: production
+    permissions:
+      contents: write
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+      CHANNEL: ${{ inputs.channel }}
+    steps:
+      - run: sudo xcode-select -s /Applications/Xcode_26.3.app
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify reviewed merge and release history
+        run: |
+          set -euo pipefail
+          scripts/verify-release-commit.sh "$GITHUB_SHA" "$TAG"
+          test "$GITHUB_SHA" = "$(git rev-parse origin/main)"
+          test "$(gh pr list --state merged --head "release/${TAG#v}" --base main --json mergeCommit --jq '.[0].mergeCommit.oid')" = "$GITHUB_SHA"
+          if git rev-parse --verify "refs/tags/$TAG" >/dev/null 2>&1; then
+            test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$GITHUB_SHA"
+          fi
+          previous=$(gh release list --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName')
+          if [[ -n "$previous" ]]; then
+            mkdir previous
+            gh release download "$previous" --pattern 'outpost-site.tar.gz'
+            tar -xzf outpost-site.tar.gz -C previous
+            echo "OUTPOST_PREVIOUS_SITE=$PWD/previous" >> "$GITHUB_ENV"
+          fi
+      - name: Build and sign
+        env:
+          OUTPOST_SPARKLE_PRIVATE_KEY: ${{ secrets.OUTPOST_SPARKLE_PRIVATE_KEY }}
+          OUTPOST_STABLE_APPROVED: ${{ vars.OUTPOST_STABLE_APPROVED }}
+        run: |
+          test -n "$OUTPOST_SPARKLE_PRIVATE_KEY"
+          scripts/stage-release.sh "$TAG" "$CHANNEL"
+      - name: Publish verified assets
+        run: |
+          set -euo pipefail
+          test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+          if ! git rev-parse --verify "refs/tags/$TAG" >/dev/null 2>&1; then
+            git tag "$TAG" "$GITHUB_SHA"
+            git push origin "refs/tags/$TAG"
+          fi
+          tar -czf dist/outpost-site.tar.gz -C dist/site .
+          flags=()
+          if [[ "$CHANNEL" == prerelease ]]; then flags+=(--prerelease); fi
+          gh release create "$TAG" --verify-tag --draft --title "Outpost ${TAG#v}" \
+            --notes-file dist/ReleaseNotes.md "${flags[@]}" dist/*.zip dist/*.dmg dist/SHA256SUMS.txt dist/outpost-site.tar.gz
+          gh release edit "$TAG" --draft=false
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist/site
+  deploy:
+    needs: publish
+    runs-on: ubuntu-latest
+    environment: github-pages
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/deploy-pages@v4
+  verify:
+    needs: deploy
+    runs-on: macos-15
+    steps:
+      - run: sudo xcode-select -s /Applications/Xcode_26.3.app
+      - uses: actions/checkout@v4
+      - name: Verify hosted feed, notes and archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          CHANNEL: ${{ inputs.channel }}
+        run: |
+          mkdir site
+          gh release download "$TAG" --pattern outpost-site.tar.gz
+          tar -xzf outpost-site.tar.gz -C site
+          python3 scripts/verify-feed.py --site site --version "${TAG#v}" --channel "$CHANNEL" \
+            --key "$(plutil -extract SUPublicEDKey raw Resources/Info.plist)" \
+            --build "$(plutil -extract CFBundleVersion raw Resources/Info.plist)" --public
