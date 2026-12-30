@@ -5,7 +5,6 @@ import OutpostCore
 final class Model {
     var source: Source?
     var devices: [Device] = []
-    var reviewing = false
     var selection = "" {
         didSet {
             if oldValue != selection {
@@ -80,7 +79,7 @@ final class Model {
 
     func monitor() async {
         while !Task.isCancelled {
-            if !busy && !reviewing { await refresh() }
+            if !busy { await refresh() }
             try? await Task.sleep(for: .seconds(3))
         }
     }
@@ -93,7 +92,7 @@ final class Model {
             let version = try adb.run(["version"]).components(separatedBy: "\n").first ?? ""
             return (executable, version, try Discovery(adb).devices())
         }.result
-        guard !busy, !reviewing, path == adbPath, !Task.isCancelled else { return }
+        guard !busy, path == adbPath, !Task.isCancelled else { return }
         do {
             let (executable, info, found) = try result.get()
             let previous = selected
@@ -128,6 +127,36 @@ final class Model {
         worker?.cancel()
     }
 
+    private static func review(_ source: Source, device: Device, path: String, existing: Int64?) -> Android.Decision {
+        guard !Task.isCancelled else { return .cancel }
+        let alert = NSAlert()
+        let name = source.url.lastPathComponent
+        alert.informativeText = "\(device.name) (USB \(device.transport))\n\(path)\n"
+        if let existing {
+            alert.alertStyle = .warning
+            alert.messageText = "Replace “\(name)”?"
+            alert.informativeText += """
+
+                A file with this name already exists.
+                Existing file: \(existing.formatted()) bytes
+                New file: \(source.size.formatted()) bytes
+
+                Replacing the handheld’s copy cannot be undone.
+                """
+            alert.addButton(withTitle: "Cancel").keyEquivalent = "\r"
+            let replace = alert.addButton(withTitle: "Replace")
+            replace.keyEquivalent = ""
+            replace.hasDestructiveAction = true
+            return alert.runModal() == .alertSecondButtonReturn ? .replace : .cancel
+        } else {
+            alert.messageText = "Copy “\(name)”?"
+            alert.informativeText += "\nThe original will stay on your Mac or drive."
+            alert.addButton(withTitle: "Copy")
+            alert.addButton(withTitle: "Cancel")
+            return alert.runModal() == .alertFirstButtonReturn ? .copy : .cancel
+        }
+    }
+
     func transfer() {
         guard ready, let source, let device = selected else { return }
         let path = directory
@@ -142,7 +171,9 @@ final class Model {
         }
         let job = Task.detached {
             let android = Android(device: device, transport: ADB(executable, log: log))
-            return try await android.copy(source, to: path, report: log)
+            return try await android.copy(source, to: path, review: { existing in
+                await Model.review(source, device: device, path: path, existing: existing)
+            }, report: log)
         }
         worker = job
         Task {

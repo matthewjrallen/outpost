@@ -53,6 +53,7 @@ private struct Fixture {
                 failed) echo "device offline" >&2; exit 1 ;;
             esac
             cp "$4" "$root$5" || exit 1
+            if [[ $mode == changed ]]; then printf competitor > "$root/storage/emulated/0/ROMs 日本/${4##*/}"; fi
             echo "$4: 1 file pushed, 0 skipped." >&2
             exit 0
         fi
@@ -69,14 +70,18 @@ private struct Fixture {
             if [[ $2 == %s ]]; then
                 if [[ $mode == wrongFinal && $3 == ./* ]]; then echo 0
                 else /usr/bin/stat -f %z "$3"; fi
+            elif [[ $2 == %d:%i:%s:%Y:%Z ]]; then /usr/bin/stat -f %d:%i:%z:%m:%c "$3"
             else /usr/bin/stat -f %d:%i "$3"; fi
         }
         df() { if [[ $mode == full ]]; then echo "disk 1 1 0"; else /bin/df "$@"; fi; }
-        ln() {
-            [[ $1 == -T && $mode != unsupported ]] || return 1
-            if [[ $3 == ./* && $mode == lateFailure ]]; then return 1; fi
-            if [[ $3 == ./* && $mode == race ]]; then printf competitor > "$3"; fi
-            /bin/ln "$2" "$3"
+        mv() {
+            [[ $mode != lateFailure ]] || return 1
+            if [[ $mode == race ]]; then printf competitor > "$3"; fi
+            case "$1" in
+                -nT) /bin/mv -n "$2" "$3" ;;
+                -fT) /bin/mv -f "$2" "$3" ;;
+                *) return 1 ;;
+            esac
         }
         eval "${6//\\/storage/$root/storage}"
         """
@@ -142,13 +147,12 @@ private struct Fixture {
     #expect(try Data(contentsOf: f.source.url) == f.data)
 }
 
-@Test(arguments: ["short", "wrongFinal", "race", "unsupported", "lateFailure", "failed", "full"])
+@Test(arguments: ["short", "wrongFinal", "race", "lateFailure", "failed", "full"])
 func failure(_ mode: String) async throws {
     let f = try Fixture(mode)
     defer { f.remove() }
     let expected: Problem = switch mode {
     case "race": .conflict
-    case "unsupported": .unsupported
     case "lateFailure": .finalisation
     case "failed": .disconnected
     case "full": .space
@@ -158,7 +162,7 @@ func failure(_ mode: String) async throws {
     await #expect(throws: expected) { try await android.copy(f.source, to: f.directory) { _ in } }
     #expect(try Data(contentsOf: f.source.url) == f.data)
     let pushed = FileManager.default.fileExists(atPath: f.root.appendingPathComponent("push-attempted").path)
-    #expect(pushed == (mode != "unsupported" && mode != "full"))
+    #expect(pushed == (mode != "full"))
     if mode == "race" { #expect(try Data(contentsOf: f.target) == Data("competitor".utf8)) }
     if mode != "race" && mode != "wrongFinal" {
         #expect(try FileManager.default.contentsOfDirectory(atPath: f.folder.path).isEmpty)
@@ -231,4 +235,86 @@ func failure(_ mode: String) async throws {
     #expect(results == ["conflict", "verified"])
     #expect(try Data(contentsOf: f.target) == f.data)
     #expect(try FileManager.default.contentsOfDirectory(atPath: f.folder.path).count == 1)
+}
+
+@Test func explicitReplacement() async throws {
+    let f = try Fixture()
+    defer { f.remove() }
+    let android = try f.android()
+    let original = Data("previous".utf8)
+    try original.write(to: f.target)
+    await #expect(throws: CancellationError.self) {
+        try await android.copy(f.source, to: f.directory, review: { existing in
+            #expect(existing == Int64(original.count))
+            return .cancel
+        }) { _ in }
+    }
+    #expect(!FileManager.default.fileExists(atPath: f.root.appendingPathComponent("push-attempted").path))
+    #expect(try Data(contentsOf: f.target) == original)
+    _ = try await android.copy(f.source, to: f.directory, review: { existing in
+        #expect(existing == Int64(original.count))
+        return .replace
+    }) { _ in }
+    #expect(try Data(contentsOf: f.target) == f.data)
+    #expect(try Data(contentsOf: f.source.url) == f.data)
+    await #expect(throws: Problem.conflict) { try await android.copy(f.source, to: f.directory) { _ in } }
+}
+
+@Test(arguments: ["changed", "short", "failed", "lateFailure"])
+func replacementFailure(_ mode: String) async throws {
+    let f = try Fixture(mode)
+    defer { f.remove() }
+    let android = try f.android()
+    let original = Data("previous".utf8)
+    try original.write(to: f.target)
+    let expected: Problem = switch mode {
+    case "changed": .conflict
+    case "short": .verification
+    case "failed": .disconnected
+    default: .finalisation
+    }
+    await #expect(throws: expected) {
+        try await android.copy(f.source, to: f.directory, review: { existing in
+            #expect(existing != nil)
+            return .replace
+        }) { _ in }
+    }
+    #expect(try Data(contentsOf: f.target) == (mode == "changed" ? Data("competitor".utf8) : original))
+    #expect(try FileManager.default.contentsOfDirectory(atPath: f.folder.path).count == 1)
+}
+
+@Test(arguments: ["link", "folder"])
+func refuseUnsafeReplacement(_ type: String) async throws {
+    let f = try Fixture()
+    defer { f.remove() }
+    if type == "link" {
+        try FileManager.default.createSymbolicLink(at: f.target, withDestinationURL: f.source.url)
+    } else {
+        try FileManager.default.createDirectory(at: f.target, withIntermediateDirectories: false)
+    }
+    let android = try f.android()
+    await #expect(throws: Problem.conflict) {
+        try await android.copy(f.source, to: f.directory, review: { _ in
+            Issue.record("Unexpected replacement prompt")
+            return .replace
+        }) { _ in }
+    }
+    #expect(!FileManager.default.fileExists(atPath: f.root.appendingPathComponent("push-attempted").path))
+}
+
+
+@Test func fileAppearsDuringReview() async throws {
+    let f = try Fixture()
+    defer { f.remove() }
+    let android = try f.android()
+    let other = Data("another writer".utf8)
+    await #expect(throws: Problem.conflict) {
+        try await android.copy(f.source, to: f.directory, review: { existing in
+            #expect(existing == nil)
+            do { try other.write(to: f.target) } catch { Issue.record(error) }
+            return .copy
+        }) { _ in }
+    }
+    #expect(try Data(contentsOf: f.target) == other)
+    #expect(!FileManager.default.fileExists(atPath: f.root.appendingPathComponent("push-attempted").path))
 }

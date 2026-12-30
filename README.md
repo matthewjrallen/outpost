@@ -6,7 +6,7 @@ Outpost is a native macOS app for copying one ROM from your Mac or external SSD 
 
 Later milestones will add a searchable library, collections and offline device inventories.
 
-> **Development status:** 0.0.1 development preview. The native app builds on macOS 14 or later for Apple Silicon and Intel. Install Android Platform Tools separately. USB transfers require atomic hard links on the destination. Emulated Android storage and FAT/exFAT cards may reject them. The tested Android 13 Retroid Pocket Nova rejected hard links on internal shared storage and its card. Outpost stops before sending ROM data on these volumes.
+> **Development status:** 0.0.1 development preview. The native app builds on macOS 14 or later for Apple Silicon and Intel. Install Android Platform Tools separately. Outpost checks for a matching filename and asks before replacing an existing file. The revised rename workflow awaits physical testing.
 
 [Build, install and test locally](docs/DEVELOPMENT.md) · [Release and signing guide](docs/RELEASING.md) · [Changelog](CHANGELOG.md)
 
@@ -82,12 +82,12 @@ Choose or drop one ROM from the Mac or an external SSD. Select an authorised USB
 
 - [x] Provide a compact SwiftUI window, ADB setup, USB detection and device selection.
 - [x] Check access, conflicts and capacity, push to temporary storage and verify staged and final sizes.
-- [x] Support cancellation and refuse unsafe finalisation. Leave the original and existing games alone.
+- [x] Support cancellation and refuse unsafe finalisation. Preserve the original. Require explicit **Replace** approval for each existing file.
 - [x] Prepare a universal DMG, Sparkle updates and a PR-first pre-release workflow.
 - [ ] Validate a complete copy, conflicts, cancellation and disconnect on disposable Nova and Thor storage.
 - [ ] Publish signed assets and verify the deployed feed after approval and merge.
 
-**Acceptance criteria** are a verified single copy on each target, an unchanged original, no replaced games and no partial file exposed as complete. Device testing remains open.
+**Acceptance criteria** are a verified single copy on each target, an unchanged original, no unapproved replacements and no partial file exposed as complete. Device testing remains open.
 
 ### 0.1.0 — Persistent ROM library
 

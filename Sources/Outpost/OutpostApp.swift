@@ -47,7 +47,7 @@ struct MainView: View {
     @LocalState private var expanded = false
 
     @ViewBuilder private var transferButton: some View {
-        let button = Button("Transfer ROM", systemImage: "arrow.up.circle.fill") { model.reviewing = true }
+        let button = Button("Transfer ROM", systemImage: "arrow.up.circle.fill") { model.transfer() }
             .controlSize(.large).keyboardShortcut(.defaultAction).disabled(!model.ready)
         if #available(macOS 26, *) {
             button.buttonStyle(.glassProminent)
@@ -135,12 +135,6 @@ struct MainView: View {
         .sheet(isPresented: $browsing) {
             if let device = model.selected { DeviceView(model: model, device: device) }
             else { Button("Device disconnected — Close") { browsing = false }.padding() }
-        }
-        .alert("Copy this ROM?", isPresented: $model.reviewing) {
-            Button("Cancel", role: .cancel) {}
-            Button("Copy") { model.transfer() }
-        } message: {
-            Text("\(model.source?.url.lastPathComponent ?? "") → \(model.selected?.name ?? "") (USB \(model.selection))\n\(model.directory)\nExisting files will never be replaced.")
         }
     }
 }
