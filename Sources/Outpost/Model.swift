@@ -1,220 +1,159 @@
 import SwiftUI
 import OutpostCore
 
-enum Page: Hashable {
-    case library, device(String), queue, history
-}
-
-struct Job: Identifiable {
-    let plan: Plan
-    var id: UUID { plan.id }
-    var current: File?
-    var completed: Int64 = 0
-    var sent: Int64 = 0
-    var skipped: Set<Path> = []
-    var verified: [Path] = []
-    var started: Date?
-    var result: String?
-    var retry = false
-}
-
 @MainActor @Observable
 final class Model {
-    var page: Page? = .library
     var source: Source?
-    var folder = Path.root
-    var entries: [Entry] = []
-    var selection = Set<Path>()
-    var sourceStatus = "Choose a ROM folder"
     var devices: [Device] = []
+    var reviewing = false
+    var selection = "" {
+        didSet {
+            if oldValue != selection {
+                directory = selected.flatMap { destinations[$0.identity]?.label } ?? "/storage/emulated/0"
+            }
+        }
+    }
+    var selected: Device? { devices.first { $0.transport == selection } }
+    var directory = "/storage/emulated/0" {
+        didSet {
+            if oldValue != directory && !busy && source != nil { status = "Review the destination before copying." }
+        }
+    }
     var adbStatus = "Checking for ADB…"
-    var adbPath = UserDefaults.standard.string(forKey: "adbPath") ?? ""
-    var destinations: [String: Destination] = [:]
-    var review: Plan?
-    var preparing = false
-    var queue: [Job] = []
-    var history: [Job] = []
-    var paused = false
-    var error: String?
-    private var worker: Task<Void, Error>?
-    private var scan: Task<Void, Never>?
+    var version = "Checking for ADB…"
+    var status = "Choose one ROM to copy."
+    var details = [String]()
+    var busy: Bool { worker != nil }
+    var ready: Bool { source != nil && selected?.status == .connected && !directory.isEmpty && !busy }
+    var diagnostics: String {
+        ([version] + (devices.isEmpty ? ["No USB device detected"] : devices.map { $0.name + " · " + $0.status.rawValue }) + details).joined(separator: "\n")
+    }
+    private var adbPath = UserDefaults.standard.string(forKey: "adbPath") ?? ""
+    private var destinations: [String: Destination] = [:]
+    private var worker: Task<Destination, Error>?
+    private var sourceTask: Task<Void, Never>?
     private let defaults = UserDefaults.standard
 
     init() {
-        if let data = defaults.data(forKey: "source") {
-            source = try? JSONDecoder().decode(Source.self, from: data)
-        }
         if let data = defaults.data(forKey: "destinations") {
             destinations = (try? JSONDecoder().decode([String: Destination].self, from: data)) ?? [:]
         }
     }
 
-    var connected: [Device] { devices.filter { $0.status == .connected } }
-
-    func android(_ device: Device) throws -> Android {
-        guard adbStatus.hasPrefix("/") else { throw Problem.missing }
-        return Android(device: device, transport: ADB(adbStatus))
+    func chooseSource() {
+        guard !busy else { return }
+        let panel = NSOpenPanel()
+        panel.prompt = "Choose ROM"
+        if panel.runModal() == .OK, let url = panel.url { select(url) }
     }
 
-    func chooseSource() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.prompt = "Choose ROM Folder"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        Task {
+    func select(_ url: URL) {
+        guard !busy else { return }
+        sourceTask?.cancel()
+        source = nil
+        status = "Checking file…"
+        sourceTask = Task {
+            let result = await Task.detached { try Source(url) }.result
+            guard !Task.isCancelled else { return }
             do {
-                let selected = try await Task.detached { try Source(url) }.value
-                source = selected
-                defaults.set(try JSONEncoder().encode(selected), forKey: "source")
-                browse(.root)
-                page = .library
-            } catch { self.error = error.localizedDescription }
+                source = try result.get()
+                status = "The original will stay on your Mac or drive."
+            } catch { status = error.localizedDescription }
         }
     }
 
     func chooseADB() {
         let panel = NSOpenPanel()
         panel.prompt = "Choose ADB"
-        guard panel.runModal() == .OK, let path = panel.url?.path else { return }
-        setADB(path)
+        if panel.runModal() == .OK, let path = panel.url?.path { setADB(path) }
     }
 
     func setADB(_ path: String) {
+        guard !busy else { return }
         adbPath = path
         defaults.set(path, forKey: "adbPath")
         devices = []
+        selection = ""
         adbStatus = "Checking for ADB…"
-    }
-
-    func browse(_ path: Path) {
-        folder = path
-        selection = []
-        entries = []
-        scan?.cancel()
-        guard let source else { return }
-        scan = Task {
-            do {
-                let items = try await Task.detached { try source.entries(path) }.value
-                guard !Task.isCancelled else { return }
-                entries = items
-                sourceStatus = "Connected"
-            } catch {
-                guard !Task.isCancelled else { return }
-                entries = []
-                sourceStatus = error.localizedDescription
-            }
-        }
+        version = adbStatus
     }
 
     func monitor() async {
-        browse(folder)
         while !Task.isCancelled {
-            if let source {
-                let online = await Task.detached { (try? source.check()) != nil }.value
-                guard self.source == source else { continue }
-                if !online {
-                    scan?.cancel()
-                    sourceStatus = Problem.source.rawValue
-                    entries = []
-                    selection = []
-                } else if sourceStatus != "Connected" { browse(folder) }
-            }
-            let custom = adbPath
-            do {
-                let (path, found) = try await Task.detached {
-                    guard let path = ADB.locate(custom) else { throw Problem.missing }
-                    return (path, try Discovery(ADB(path)).devices())
-                }.value
-                if adbPath == custom {
-                    adbStatus = path
-                    devices = found
-                }
-            } catch {
-                if adbPath == custom {
-                    adbStatus = error.localizedDescription
-                    devices = []
-                }
-            }
+            if !busy && !reviewing { await refresh() }
             try? await Task.sleep(for: .seconds(3))
         }
     }
 
+    private func refresh() async {
+        let path = adbPath
+        let result = await Task.detached {
+            guard let executable = ADB.locate(path) else { throw Problem.missing }
+            let adb = ADB(executable)
+            let version = try adb.run(["version"]).components(separatedBy: "\n").first ?? ""
+            return (executable, version, try Discovery(adb).devices())
+        }.result
+        guard !busy, !reviewing, path == adbPath, !Task.isCancelled else { return }
+        do {
+            let (executable, info, found) = try result.get()
+            let previous = selected
+            adbStatus = executable
+            version = info
+            devices = found
+            if let previous {
+                if selected?.identity != previous.identity { selection = "" }
+            } else if found.count == 1 { selection = found[0].transport }
+        } catch {
+            devices = []
+            selection = ""
+            adbStatus = error.localizedDescription
+            version = adbStatus
+        }
+    }
+
+    func android(_ device: Device) throws -> Android {
+        guard adbStatus.hasPrefix("/") else { throw Problem.missing }
+        return Android(device: device, transport: ADB(adbStatus))
+    }
+
     func remember(_ destination: Destination, for device: Device) {
+        guard device == selected else { return }
+        directory = destination.label
         destinations[device.identity] = destination
         defaults.set(try? JSONEncoder().encode(destinations), forKey: "destinations")
     }
 
-    func prepare(_ device: Device, retry: Plan? = nil) {
-        guard !preparing, let source = retry?.source ?? source,
-              let destination = retry?.destination ?? destinations[device.identity] else { return }
-        let paths = retry?.selection ?? selection.sorted { $0.text < $1.text }
-        preparing = true
-        Task {
-            defer { preparing = false }
-            do {
-                let storage = try android(device)
-                review = try await Task.detached {
-                    try Plan(source: source, selection: paths, storage: storage, destination: destination)
-                }.value
-            } catch { self.error = error.localizedDescription }
-        }
+    func cancel() {
+        status = "Cancelling…"
+        worker?.cancel()
     }
 
-    func enqueue(_ plan: Plan) {
-        review = nil
-        page = .queue
-        queue.append(Job(plan: plan))
-        if queue.count == 1 && !paused { start() }
-    }
-
-    func cancel(_ id: UUID) {
-        if queue.first?.id == id && !paused { worker?.cancel() }
-        else if let index = queue.firstIndex(where: { $0.id == id }) {
-            var job = queue.remove(at: index)
-            job.result = "Cancelled before copying"
-            job.retry = true
-            history.insert(job, at: 0)
-            if queue.isEmpty { paused = false }
-        }
-    }
-
-    func start() {
-        guard let plan = queue.first?.plan else { return }
-        paused = false
-        Task {
-            do {
-                let storage = try android(plan.device)
-                let (events, stream) = AsyncStream<Plan.Event>.makeStream()
-                let task = Task.detached {
-                    defer { stream.finish() }
-                    try plan.execute(storage: storage) { stream.yield($0) }
-                }
-                worker = task
-                for await event in events {
-                    switch event {
-                    case let .started(file, completed):
-                        queue[0].current = file
-                        queue[0].completed = completed
-                        queue[0].sent = 0
-                        if queue[0].started == nil { queue[0].started = Date() }
-                    case .sent(let bytes): queue[0].sent = bytes
-                    case .skipped(let path): queue[0].skipped.insert(path)
-                    case .verified(let file): queue[0].verified.append(file.path)
-                    }
-                }
-                try await task.value
-                queue[0].result = "Finished"
-            } catch {
-                queue[0].retry = true
-                queue[0].result = error is CancellationError ? "Cancelled" : error.localizedDescription
+    func transfer() {
+        guard ready, let source, let device = selected else { return }
+        let path = directory
+        let executable = adbStatus
+        details = [device.name + " · " + device.status.rawValue]
+        status = "Preparing transfer…"
+        let log: @Sendable (String) -> Void = { [weak self] line in
+            Task { @MainActor in
+                self?.details.append(line)
+                if line.hasSuffix("…"), self?.worker?.isCancelled == false { self?.status = line }
             }
-            worker = nil
-            let finished = queue.removeFirst()
-            history.insert(finished, at: 0)
-            if queue.isEmpty { page = .history }
-            else if finished.retry { paused = true }
-            else { start() }
+        }
+        let job = Task.detached {
+            let android = Android(device: device, transport: ADB(executable, log: log))
+            return try await android.copy(source, to: path, report: log)
+        }
+        worker = job
+        Task {
+            defer { worker = nil }
+            do {
+                remember(try await job.value, for: device)
+                status = "ROM copied and verified by size."
+            } catch is CancellationError {
+                status = "Cancelled. Check the destination before retrying."
+            } catch { status = error.localizedDescription }
+            details.append(status)
         }
     }
 }

@@ -13,11 +13,11 @@
     <key>CFBundleVersion</key><string>1</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>NSHighResolutionCapable</key><true/>
-    <key>NSDocumentsFolderUsageDescription</key><string>Outpost scans only the folders you choose to browse your ROMs.</string>
-    <key>NSDesktopFolderUsageDescription</key><string>Outpost can browse your ROMs in folders you choose on your Desktop.</string>
-    <key>NSDownloadsFolderUsageDescription</key><string>Outpost can browse your ROMs in folders you choose in Downloads.</string>
-    <key>NSNetworkVolumesUsageDescription</key><string>Outpost can browse your ROMs in folders you choose on network volumes.</string>
-    <key>NSRemovableVolumesUsageDescription</key><string>Outpost can browse your ROMs in folders you choose on removable drives.</string>
+    <key>NSDocumentsFolderUsageDescription</key><string>Outpost reads the ROM you select to copy it to your handheld.</string>
+    <key>NSDesktopFolderUsageDescription</key><string>Outpost reads the ROM you select to copy it to your handheld.</string>
+    <key>NSDownloadsFolderUsageDescription</key><string>Outpost reads the ROM you select to copy it to your handheld.</string>
+    <key>NSNetworkVolumesUsageDescription</key><string>Outpost reads the ROM you select to copy it to your handheld.</string>
+    <key>NSRemovableVolumesUsageDescription</key><string>Outpost reads the ROM you select to copy it to your handheld.</string>
     <key>SUFeedURL</key><string>https://matthewjrallen.github.io/outpost/appcast.xml</string>
     <key>SUPublicEDKey</key><string>VThH7Dq3tANPhFXm4jOvWzxv0hzAu+RE7IipgeNi0e4=</string>
     <key>SUEnableAutomaticChecks</key><true/>

@@ -7,35 +7,32 @@ struct DeviceView: View {
     @LocalState private var volumes: [String] = []
     @LocalState private var current: Destination?
     @LocalState private var folders: [String] = []
-    @LocalState private var free: Int64?
     @LocalState private var message = ""
-    @LocalState private var creating = false
-    @LocalState private var name = ""
+    @Environment(\.dismiss) private var dismiss
     @LocalState private var busy = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(device.name).font(.title2)
-            Text(device.id + " · " + device.status.rawValue).textSelection(.enabled)
-            if device.status == .connected {
-                Text(device.profile + " · Android " + device.android)
-                if let saved = model.destinations[device.identity] {
-                    Text("Destination " + saved.label).foregroundStyle(.secondary)
-                }
+            HStack {
+                Text(device.name).font(.title2)
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            Group {
                 if let current {
                     Text(current.label).font(.headline)
-                    if let free { Text(bytes(free) + " available") }
+
                     HStack {
                         Button("Up", systemImage: "chevron.up") {
                             let parts = current.path.parts
                             if parts.count <= (parts.first == "emulated" ? 2 : 1) { load(nil) }
                             else { load(Path(parts: Array(parts.dropLast()))) }
                         }
-                        Button("New Folder…") { name = ""; creating = true }
+
                         Spacer()
-                        Button("Use This Folder") { model.remember(current, for: device) }
+                        Button("Use This Folder") { model.remember(current, for: device); dismiss() }
                             .buttonStyle(.borderedProminent)
-                    }.disabled(busy || free == nil)
+                    }.disabled(busy)
                 }
                 if !message.isEmpty { Text(message).foregroundStyle(.secondary) }
                 List(current == nil ? volumes : folders, id: \.self) { item in
@@ -46,45 +43,27 @@ struct DeviceView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }.buttonStyle(.plain)
                 }.disabled(busy)
-            } else {
-                Text(device.status == .unauthorised ? "Unlock the handheld and approve USB debugging for this Mac." :
-                    "Reconnect the USB cable and check USB debugging.")
-                SettingsLink { Text("Open Settings") }
-                Spacer()
             }
         }
-        .padding()
-        .navigationTitle("Device Storage")
-        .toolbar {
-            Button("Refresh", systemImage: "arrow.clockwise") { load(current?.path) }
-                .disabled(busy || device.status != .connected)
-        }
-        .task { if device.status == .connected { load(nil) } }
-        .alert("New Folder", isPresented: $creating) {
-            TextField("Folder name", text: $name)
-            Button("Cancel", role: .cancel) {}
-            Button("Create") { load(current?.path, newFolder: name) }.disabled(!Path.valid(name))
-        } message: { Text(current?.label ?? "") }
+        .padding().frame(width: 460, height: 380)
+        .task { load(nil) }
     }
 
-    private func load(_ path: Path?, newFolder: String? = nil) {
+    private func load(_ path: Path?) {
         guard !busy else { return }
         busy = true
         message = "Reading storage…"
-        let parent = current
         Task {
             defer { busy = false }
             do {
                 let android = try model.android(device)
                 if let path {
-                    let (destination, items, capacity) = try await Task.detached {
-                        if let parent, let newFolder { try android.create(parent, name: newFolder) }
+                    let (destination, items) = try await Task.detached {
                         let location = try android.folder(path)
-                        return (location, try android.directories(location), try android.available(location))
+                        return (location, try android.directories(location))
                     }.value
                     current = destination
                     folders = items
-                    free = capacity
                     message = ""
                 } else {
                     volumes = try await Task.detached { try android.volumes() }.value

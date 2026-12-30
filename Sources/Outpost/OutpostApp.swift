@@ -19,16 +19,16 @@ struct OutpostApp: App {
     }
 
     var body: some Scene {
-        Window("Outpost", id: "main") {
+        Window("Outpost", id: "transfer") {
             MainView(model: model)
                 .preferredColorScheme(scheme)
-                .frame(minWidth: 740, minHeight: 460)
+                .frame(minWidth: 500, minHeight: 430)
                 .task { await model.monitor() }
         }
-        .defaultSize(width: 990, height: 660)
+        .defaultSize(width: 560, height: 490)
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("Choose ROM Folder…") { model.chooseSource() }.keyboardShortcut("o")
+                Button("Choose ROM…") { model.chooseSource() }.keyboardShortcut("o").disabled(model.busy)
             }
             CommandGroup(after: .appInfo) {
                 Button("Check for Updates…") { updates.check() }.disabled(!updates.available)
@@ -43,202 +43,104 @@ struct OutpostApp: App {
 struct MainView: View {
     @Bindable var model: Model
 
-    var body: some View {
-        NavigationSplitView {
-            List(selection: $model.page) {
-                Section("Library") {
-                    Label(model.source.map { ($0.location as NSString).lastPathComponent } ?? "ROM Folder",
-                          systemImage: "folder").tag(Page.library)
-                }
-                Section("Devices") {
-                    if model.devices.isEmpty {
-                        Text("No USB devices").foregroundStyle(.secondary)
-                    }
-                    ForEach(model.devices) { device in
-                        VStack(alignment: .leading) {
-                            Label(device.name, systemImage: "gamecontroller")
-                            Text(device.status.rawValue).font(.caption).foregroundStyle(.secondary)
-                        }.tag(Page.device(device.id))
-                    }
-                    SettingsLink { Label("Device Setup", systemImage: "cable.connector") }
-                }
-                Section("Transfers") {
-                    Label("Queue", systemImage: "arrow.up.arrow.down").badge(model.queue.count).tag(Page.queue)
-                    Label("History", systemImage: "clock").tag(Page.history)
-                }
-            }.navigationSplitViewColumnWidth(min: 185, ideal: 220)
-        } detail: {
-            switch model.page {
-            case .device(let id):
-                if let device = model.devices.first(where: { $0.id == id }) {
-                    DeviceView(model: model, device: device).id(device)
-                } else {
-                    ContentUnavailableView("Handheld Disconnected", systemImage: "cable.connector")
-                }
-            case .queue, .history:
-                Activity(model: model, history: model.page == .history)
-            default:
-                Library(model: model)
-            }
+    @LocalState private var browsing = false
+    @LocalState private var expanded = false
+
+    @ViewBuilder private var transferButton: some View {
+        let button = Button("Transfer ROM", systemImage: "arrow.up.circle.fill") { model.reviewing = true }
+            .controlSize(.large).keyboardShortcut(.defaultAction).disabled(!model.ready)
+        if #available(macOS 26, *) {
+            button.buttonStyle(.glassProminent)
+        } else {
+            button.buttonStyle(.borderedProminent)
         }
-        .sheet(item: $model.review) { plan in Review(model: model, plan: plan) }
-        .alert("Outpost", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
-            Button("OK") { model.error = nil }
-        } message: { Text(model.error ?? "") }
     }
-}
-
-struct Library: View {
-    @Bindable var model: Model
 
     var body: some View {
-        VStack(alignment: .leading) {
-            if let source = model.source {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(source.location).textSelection(.enabled)
-                    Text(model.sourceStatus).foregroundStyle(.secondary)
-                    HStack {
-                        Button("Up", systemImage: "chevron.up") {
-                            model.browse(Path(parts: Array(model.folder.parts.dropLast())))
-                        }.disabled(model.folder.parts.isEmpty)
-                        Text(model.folder.text).lineLimit(1).truncationMode(.middle)
-                        Spacer()
-                        if model.preparing { ProgressView().controlSize(.small) }
-                        Menu("Review Transfer", systemImage: "arrow.right.circle") {
-                            ForEach(model.connected) { device in
-                                Button(device.name + " · " + device.id) { model.prepare(device) }
-                                    .disabled(model.destinations[device.identity] == nil)
+        VStack(spacing: 0) {
+            Form {
+                Section {
+                    HStack(spacing: 12) {
+                        Image(systemName: model.source == nil ? "doc.badge.plus" : "doc.fill")
+                            .font(.title).foregroundStyle(.tint)
+                        VStack(alignment: .leading, spacing: 4) {
+                            if let source = model.source {
+                                Text(source.url.lastPathComponent).font(.headline).lineLimit(1).truncationMode(.middle)
+                                Text(ByteCountFormatter.string(fromByteCount: source.size, countStyle: .file))
+                                Text(source.url.deletingLastPathComponent().path)
+                                    .lineLimit(1).truncationMode(.middle).help(source.url.path)
+                                    .font(.caption).foregroundStyle(.secondary)
+                            } else {
+                                Text("Drop a ROM here").font(.headline)
+                                Text("One file from your Mac or external drive").foregroundStyle(.secondary)
                             }
-                        }.disabled(model.selection.isEmpty || model.preparing || model.connected.isEmpty)
-                    }
-                    if !model.selection.isEmpty && !model.connected.contains(where: { model.destinations[$0.identity] != nil }) {
-                        Text("Connect a handheld and choose its destination in Devices.").foregroundStyle(.secondary)
-                    }
-                }.padding()
-                List(model.entries, selection: $model.selection) { entry in
-                    HStack {
-                        Label(entry.id.name, systemImage: entry.folder ? "folder" : "doc")
+                        }
                         Spacer()
-                        if let size = entry.size { Text(bytes(size)).foregroundStyle(.secondary) }
-                        if entry.folder {
-                            Button("Open", systemImage: "chevron.right") { model.browse(entry.id) }
-                                .labelStyle(.iconOnly).buttonStyle(.borderless)
+                        Button("Choose ROM…") { model.chooseSource() }
+                    }.padding(.vertical, 5)
+                } header: { Label("Source", systemImage: "internaldrive") }
+
+                Section {
+                    if model.devices.isEmpty {
+                        Text(model.adbStatus.hasPrefix("/") ? "Connect a handheld via USB and enable USB debugging." : model.adbStatus)
+                        SettingsLink { Text("ADB Setup…") }
+                    } else {
+                        Picker("Handheld", selection: $model.selection) {
+                            Text("Select a device").tag("")
+                            ForEach(model.devices, id: \.transport) { device in
+                                Text("\(device.name) · USB \(device.transport) · \(device.status.rawValue)").tag(device.transport)
+                            }
+                        }
+                        if let device = model.selected, device.status != .connected {
+                            Text(device.status == .unauthorised ? "Unlock the handheld and approve USB debugging for this Mac." :
+                                "Reconnect the USB cable and check USB debugging.")
                         }
                     }
-                    .tag(entry.id)
-                    .contextMenu {
-                        if entry.folder { Button("Open Folder") { model.browse(entry.id) } }
-                        Button("Select for Transfer") { model.selection = [entry.id] }
+                    HStack {
+                        TextField("Folder", text: $model.directory, prompt: Text("/storage/emulated/0"))
+                        Button("Browse…") { browsing = true }.disabled(model.selected?.status != .connected)
                     }
-                }
-                .overlay {
-                    if model.entries.isEmpty && model.sourceStatus == "Connected" {
-                        ContentUnavailableView("No Eligible Files", systemImage: "folder")
-                    }
-                }
-            } else {
-                ContentUnavailableView {
-                    Label("Choose a ROM Folder", systemImage: "folder")
-                } description: {
-                    Text("Select a folder on this Mac or a mounted drive.")
-                } actions: {
-                    Button("Choose Folder…") { model.chooseSource() }
-                }
+                } header: { Label("Destination", systemImage: "gamecontroller") }
             }
-        }
-        .navigationTitle("Library")
-        .toolbar {
-            Button("Choose ROM Folder", systemImage: "folder.badge.plus") { model.chooseSource() }
-            Button("Refresh", systemImage: "arrow.clockwise") { model.browse(model.folder) }
-                .disabled(model.source == nil)
-        }
-    }
-}
-
-func bytes(_ size: Int64) -> String { ByteCountFormatter.string(fromByteCount: size, countStyle: .file) }
-
-struct Review: View {
-    let model: Model
-    let plan: Plan
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Review Transfer").font(.title2)
-            Text(plan.device.name + " · " + plan.device.id).font(.headline)
-            Text(plan.destination.label).textSelection(.enabled)
-            Text("From " + plan.source.location)
-            Text("Selected " + plan.selection.map(\.text).joined(separator: ", ")).lineLimit(3)
-            Text("Storage must support hard links. Existing files are skipped.").foregroundStyle(.secondary)
-            Text("\(plan.files.count) files · \(bytes(plan.total)) total · \(bytes(plan.required)) to copy · \(bytes(plan.available)) free")
-            List(plan.files) { file in
+            .formStyle(.grouped).disabled(model.busy)
+            .dropDestination(for: URL.self) { urls, _ in
+                guard urls.count == 1, let url = urls.first, url.isFileURL, !model.busy else { return false }
+                model.select(url)
+                return true
+            }
+            Divider()
+            VStack(alignment: .leading, spacing: 14) {
                 HStack {
-                    Text(file.path.text)
+                    if model.busy { ProgressView().controlSize(.small) }
+                    Text(model.status).fixedSize(horizontal: false, vertical: true)
                     Spacer()
-                    Text(bytes(file.size))
-                    if plan.conflicts.contains(file.path) { Text("Already exists · Skip").foregroundStyle(.orange) }
-                }
-            }
-            if plan.required > plan.available { Text(Problem.space.rawValue).foregroundStyle(.red) }
-            else if !plan.ready { Text("No files to copy.") }
-            HStack {
-                Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(model.queue.isEmpty ? "Start Copy" : "Add to Queue") { model.enqueue(plan) }
-                    .disabled(!plan.ready).keyboardShortcut(.defaultAction)
-            }
-        }.padding(20).frame(width: 640, height: 510)
-    }
-}
-
-struct Activity: View {
-    let model: Model
-    let history: Bool
-
-    var body: some View {
-        let jobs = history ? model.history : model.queue
-        List(jobs) { job in
-            VStack(alignment: .leading, spacing: 8) {
-                Text(job.plan.device.name + " · " + job.plan.destination.label).font(.headline)
-                if let result = job.result {
-                    Text(result)
-                    Text("\(job.verified.count) verified · \(job.skipped.count) skipped")
-                    ForEach(job.skipped.sorted { $0.text < $1.text }, id: \.self) { path in
-                        Text(path.text + " · Already exists")
+                    if model.busy {
+                        Button("Cancel") { model.cancel() }.keyboardShortcut(.cancelAction)
+                    } else {
+                        transferButton
                     }
-                    if job.retry, let file = job.current { Text(file.path.text).foregroundStyle(.secondary) }
-                    if job.retry, let device = model.connected.first(where: { $0.identity == job.plan.device.identity }) {
-                        Button("Review Retry…") { model.prepare(device, retry: job.plan) }.disabled(model.preparing)
-                    }
-                } else {
-                    if let file = job.current, let started = job.started {
-                        let sent = job.completed + job.sent
-                        let elapsed = Date().timeIntervalSince(started)
-                        ProgressView(value: Double(job.sent), total: Double(max(1, file.size))) {
-                            Text(file.path.text + " · " + bytes(job.sent) + " of " + bytes(file.size))
-                        }
-                        ProgressView(value: Double(sent), total: Double(max(1, job.plan.required))) {
-                            Text("Overall · " + bytes(sent) + " of " + bytes(job.plan.required))
-                        }
-                        if elapsed > 2 && sent > 0 {
-                            let speed = Double(sent) / elapsed
-                            Text("\(bytes(Int64(speed)))/s · About \(Int(Double(job.plan.required - sent) / speed)) s remaining")
-                        }
-                    } else { Text("Waiting") }
-                    Button("Cancel") { model.cancel(job.id) }
                 }
-            }.padding(.vertical, 8)
+                DisclosureGroup("Transfer Details", isExpanded: $expanded) {
+                    ScrollView {
+                        Text(model.diagnostics).font(.system(.caption, design: .monospaced))
+                            .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                    }.frame(height: 90)
+                    Button("Copy Diagnostics", systemImage: "doc.on.doc") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(model.diagnostics, forType: .string)
+                    }
+                }
+            }.padding(20).background(.regularMaterial)
         }
-        .overlay {
-            if jobs.isEmpty {
-                ContentUnavailableView(history ? "No Transfers This Session" : "Queue Empty", systemImage: "tray")
-            }
+        .sheet(isPresented: $browsing) {
+            if let device = model.selected { DeviceView(model: model, device: device) }
+            else { Button("Device disconnected — Close") { browsing = false }.padding() }
         }
-        .toolbar {
-            if !history && model.paused {
-                Button("Resume Queue", systemImage: "play.fill") { model.start() }
-            }
+        .alert("Copy this ROM?", isPresented: $model.reviewing) {
+            Button("Cancel", role: .cancel) {}
+            Button("Copy") { model.transfer() }
+        } message: {
+            Text("\(model.source?.url.lastPathComponent ?? "") → \(model.selected?.name ?? "") (USB \(model.selection))\n\(model.directory)\nExisting files will never be replaced.")
         }
-        .navigationTitle(history ? "Transfer History" : "Transfer Queue")
     }
 }
