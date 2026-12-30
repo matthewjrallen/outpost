@@ -2,7 +2,7 @@
 
 ## Local build
 
-Use macOS 14 or later with Swift 6, Xcode or recent Command Line Tools, and Python 3. SwiftPM downloads the pinned Sparkle 2.10.1 binary and checks its SHA-256 digest. The only bundled dependency is Sparkle. Its licence is included in the app.
+Use macOS 14 or later with Swift 6.2 or later, Xcode 26.3 or recent Command Line Tools, and Python 3. SwiftPM downloads the pinned Sparkle 2.10.1 binary and checks its SHA-256 digest. The only bundled dependency is Sparkle. Its licence is included in the app.
 
 ```sh
 scripts/test.sh

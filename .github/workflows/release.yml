@@ -29,6 +29,7 @@ jobs:
       TAG: ${{ inputs.tag }}
       CHANNEL: ${{ inputs.channel }}
     steps:
+      - run: sudo xcode-select -s /Applications/Xcode_26.3.app
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -85,6 +86,7 @@ jobs:
     needs: deploy
     runs-on: macos-15
     steps:
+      - run: sudo xcode-select -s /Applications/Xcode_26.3.app
       - uses: actions/checkout@v4
       - name: Verify hosted feed, notes and archives
         env:
