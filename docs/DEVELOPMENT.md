@@ -26,7 +26,7 @@ Press ⌘O or drop one ROM into the window. Choose the handheld by name and USB 
 - SwiftUI owns the single-file selection, device picker, settings and Sparkle controller. UserDefaults retains the ADB preference, appearance, update settings and per-device destinations. Folder selections and successful manual paths are remembered.
 - OutpostCore runs the installed ADB executable directly off the main actor. It polls `devices -l`, reads device properties, rechecks the selected connection and uses `-t` to address that exact transport. The transport number can change after reconnection.
 - Before `push`, Outpost checks the regular file, folder identity, permissions, conflict and free space. It uses a unique hidden staging directory, checks the source again, and compares the remote byte count before and after publication. Progress is indeterminate because a piped ADB process may emit no intermediate counts. Size checks cannot detect same-length corruption.
-- Publication requires atomic hard links via `ln -T`. Android emulated storage and FAT/exFAT cards may reject this. Outpost stops if it cannot publish safely. Toybox `mv -n` alone can race with another writer. No alternate publication method has been validated.
+- Publication requires atomic hard links via `ln -T`. Android emulated storage and FAT/exFAT cards may reject this. Outpost stops if it cannot publish safely. Toybox `mv -n` alone can race with another writer. Outpost probes hard-link support with an empty file in a unique staging directory before sending ROM data. A failed probe stops the transfer. The final link still checks for concurrent conflicts.
 - Cancellation interrupts ADB. Cleanup checks the staging directory identity and only targets this attempt’s temporary path. Disconnects may leave a hidden `.outpost-…` folder. If interrupted after publication, check the final path before retrying. Outpost never removes that path.
 - This preview handles standalone files. It does not collect companion files, scan folders or resume interrupted transfers.
 
@@ -34,4 +34,9 @@ Press ⌘O or drop one ROM into the window. Choose the handheld by name and USB 
 
 Automated tests use temporary folders and a mock ADB executable. The shell fixture substitutes macOS commands for Android utilities and exercises a competing writer, failed and truncated pushes, cancellation and both size checks.
 
-Use disposable paths on the Retroid Pocket Nova and AYN Thor. Check USB debugging, authorisation, multiple devices, internal and removable storage, manual entry, Unicode, low space, conflicts, cancellation, cable removal and SSD removal. Compare bytes independently. Verify keyboard navigation, drag and drop, appearance, destination persistence, diagnostics, DMG installation and Sparkle settings. Hardware compatibility is unverified.
+Use disposable paths on the Retroid Pocket Nova and AYN Thor. Check USB debugging, authorisation, multiple devices, internal and removable storage, manual entry, Unicode, low space, conflicts, cancellation, cable removal and SSD removal. Compare bytes independently. Verify keyboard navigation, drag and drop, appearance, destination persistence, diagnostics, DMG installation and Sparkle settings. Successful physical transfers remain unverified.
+
+
+### Retroid Pocket Nova storage check
+
+On the connected Android 13 Nova, a disposable 28,984,816-byte file reached staging and passed size verification. Internal shared storage and the inserted card both returned “Function not implemented” for hard links. A separate diagnostic using Linux `renameat2(RENAME_NOREPLACE)` returned EINVAL on both shared volumes and succeeded in the shell’s private test folder. That helper is excluded from the app. The final transfer service stopped before push on both shared volumes and removed its test directories. No successful end-to-end transfer is claimed.

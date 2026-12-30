@@ -45,6 +45,7 @@ private struct Fixture {
         fi
         [[ $2 == 7 ]] || exit 40
         if [[ $3 == push ]]; then
+            touch "$root/push-attempted"
             [[ $# == 5 && $5 == /storage/*/.outpost-*/part ]] || exit 41
             case $mode in
                 short) head -c 1 "$4" > "$root$5"; exit 0 ;;
@@ -73,7 +74,8 @@ private struct Fixture {
         df() { if [[ $mode == full ]]; then echo "disk 1 1 0"; else /bin/df "$@"; fi; }
         ln() {
             [[ $1 == -T && $mode != unsupported ]] || return 1
-            if [[ $mode == race ]]; then printf competitor > "$3"; fi
+            if [[ $3 == ./* && $mode == lateFailure ]]; then return 1; fi
+            if [[ $3 == ./* && $mode == race ]]; then printf competitor > "$3"; fi
             /bin/ln "$2" "$3"
         }
         eval "${6//\\/storage/$root/storage}"
@@ -102,6 +104,7 @@ private struct Fixture {
     #expect(devices[1].name == "AYN Thor")
     #expect(devices[0].identity != devices[1].identity)
     #expect(ADB.summary("/Users/private/game: 1 file pushed, 0 skipped.") == "1 file pushed, 0 skipped.")
+    #expect(ADB.summary("ln: cannot create hard link from secret: Function not implemented") == "Function not implemented")
     #expect(ADB.summary("device 'sensitive' not found") == "not found")
 }
 
@@ -139,13 +142,14 @@ private struct Fixture {
     #expect(try Data(contentsOf: f.source.url) == f.data)
 }
 
-@Test(arguments: ["short", "wrongFinal", "race", "unsupported", "failed", "full"])
+@Test(arguments: ["short", "wrongFinal", "race", "unsupported", "lateFailure", "failed", "full"])
 func failure(_ mode: String) async throws {
     let f = try Fixture(mode)
     defer { f.remove() }
     let expected: Problem = switch mode {
     case "race": .conflict
-    case "unsupported": .finalisation
+    case "unsupported": .unsupported
+    case "lateFailure": .finalisation
     case "failed": .disconnected
     case "full": .space
     default: .verification
@@ -153,6 +157,8 @@ func failure(_ mode: String) async throws {
     let android = try f.android()
     await #expect(throws: expected) { try await android.copy(f.source, to: f.directory) { _ in } }
     #expect(try Data(contentsOf: f.source.url) == f.data)
+    let pushed = FileManager.default.fileExists(atPath: f.root.appendingPathComponent("push-attempted").path)
+    #expect(pushed == (mode != "unsupported" && mode != "full"))
     if mode == "race" { #expect(try Data(contentsOf: f.target) == Data("competitor".utf8)) }
     if mode != "race" && mode != "wrongFinal" {
         #expect(try FileManager.default.contentsOfDirectory(atPath: f.folder.path).isEmpty)
@@ -202,4 +208,27 @@ func failure(_ mode: String) async throws {
     let devices = try Discovery(USB()).devices()
     #expect(devices.map(\.status) == [.connected])
     #expect(devices.first?.name == "Android handheld")
+}
+
+@Test func simultaneousCopies() async throws {
+    let f = try Fixture()
+    defer { f.remove() }
+    let android = try f.android()
+    let results = await withTaskGroup(of: String.self) { group in
+        for _ in 0..<2 {
+            group.addTask {
+                do {
+                    _ = try await android.copy(f.source, to: f.directory) { _ in }
+                    return "verified"
+                } catch Problem.conflict { return "conflict" }
+                catch { return error.localizedDescription }
+            }
+        }
+        var values = [String]()
+        for await value in group { values.append(value) }
+        return values.sorted()
+    }
+    #expect(results == ["conflict", "verified"])
+    #expect(try Data(contentsOf: f.target) == f.data)
+    #expect(try FileManager.default.contentsOfDirectory(atPath: f.folder.path).count == 1)
 }

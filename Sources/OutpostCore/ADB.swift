@@ -88,7 +88,7 @@ public struct ADB: Transport {
 
     // Only export known messages and counters. Arbitrary ADB lines can contain paths or serials.
     static func summary(_ text: String) -> String {
-        for phrase in ["No space left on device", "Permission denied", "Operation not permitted",
+        for phrase in ["Function not implemented", "Operation not supported", "No space left on device", "Permission denied", "Operation not permitted",
                        "Read-only file system", "No such file or directory", "device offline",
                        "unauthorized", "not found", "closed", "failed to copy", "daemon started successfully"] {
             if text.localizedCaseInsensitiveContains(phrase) { return phrase }

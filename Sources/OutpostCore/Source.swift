@@ -10,7 +10,8 @@ public enum Problem: String, LocalizedError, Sendable {
     case space = "There is insufficient free space on the handheld."
     case conflict = "A file or folder already exists at this path."
     case verification = "File size verification failed."
-    case finalisation = "This folder does not support safe hard-link finalisation. Choose another storage volume."
+    case unsupported = "No ROM sent. This storage cannot safely create the final file without risking an overwrite."
+    case finalisation = "Storage rejected finalisation after the copy. Check the destination before retrying."
     case timeout = "ADB stopped responding."
     case command = "ADB communication failed. Check USB debugging and storage permissions."
     public var errorDescription: String? { rawValue }

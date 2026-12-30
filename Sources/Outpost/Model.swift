@@ -132,7 +132,7 @@ final class Model {
         guard ready, let source, let device = selected else { return }
         let path = directory
         let executable = adbStatus
-        details = [device.name + " · " + device.status.rawValue]
+        details = []
         status = "Preparing transfer…"
         let log: @Sendable (String) -> Void = { [weak self] line in
             Task { @MainActor in

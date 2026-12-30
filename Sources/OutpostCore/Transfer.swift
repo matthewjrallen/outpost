@@ -38,12 +38,29 @@ extension Android {
             """
         var started = false
         do {
-            guard try shell(pinned + """
+            // Probe inside our private staging directory before sending a large file.
+            // The real link must still be exclusive if a writer arrives after this check.
+            report("Checking safe finalisation…")
+            let capability = try shell(pinned + """
                 [ ! -e \(part) ] && [ ! -L \(part) ] || exit 42
-                echo ready
-                """) == "ready\n" else { throw Problem.storage }
+                set -C
+                : > \(stage)/probe || exit 41
+                trap 'rm \(stage)/probe' EXIT
+                if ln -T \(stage)/probe \(stage)/link; then
+                    rm \(stage)/link || exit 41
+                    echo supported
+                else
+                    echo unsupported
+                fi
+                """)
+            if capability == "unsupported\n" {
+                report("Storage rejected the atomic hard-link check (ln -T).")
+                throw Problem.unsupported
+            }
+            guard capability == "supported\n" else { throw Problem.storage }
             try source.check()
             try Task.checkCancellation()
+            guard try shell(pinned + absent + "echo ready") == "ready\n" else { throw Problem.storage }
             report("Copying ROM…")
             report("adb -t <selected USB transport> push <source> <temporary file>")
             started = true

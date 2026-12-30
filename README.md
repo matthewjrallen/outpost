@@ -6,7 +6,7 @@ Outpost is a native macOS app for copying one ROM from your Mac or external SSD 
 
 Later milestones will add a searchable library, collections and offline device inventories.
 
-> **Development status:** 0.0.1 development preview. The native app builds on macOS 14 or later for Apple Silicon and Intel. Install Android Platform Tools separately. USB transfers require atomic hard links on the destination. Emulated Android storage and FAT/exFAT cards may reject them. Physical handheld testing is pending.
+> **Development status:** 0.0.1 development preview. The native app builds on macOS 14 or later for Apple Silicon and Intel. Install Android Platform Tools separately. USB transfers require atomic hard links on the destination. Emulated Android storage and FAT/exFAT cards may reject them. The tested Android 13 Retroid Pocket Nova rejected hard links on internal shared storage and its card. Outpost stops before sending ROM data on these volumes.
 
 [Build, install and test locally](docs/DEVELOPMENT.md) · [Release and signing guide](docs/RELEASING.md) · [Changelog](CHANGELOG.md)
 
